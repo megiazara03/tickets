@@ -195,21 +195,27 @@ jobs:
             echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN not configured; skipping push."
           fi
 
-  stage-7-deploy-k8s-aws:
-    name: "Stage 7: DEPLOY TO K8S AWS"
+  stage-7-deploy-ec2-aws:
+    name: "Stage 7: DEPLOY TO EC2 AWS"
     needs: stage-6-push-registry
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy to EKS (AWS Kubernetes)
+      - name: Configure SSH Key
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+          SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_KEY }}
         run: |
-          if [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$KUBE_CONFIG" ]; then
-            mkdir -p ~/.kube
-            echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
-            kubectl rollout status deployment/entradasya-tickets --timeout=120s || true
-          else
-            echo "AWS_ACCESS_KEY_ID or KUBE_CONFIG not configured; skipping K8S AWS deploy."
-          fi
+          mkdir -p ~/.ssh
+          echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+
+      - name: Deploy container to EC2 via SSH
+        env:
+          HOST: ${{ secrets.EC2_HOST }}
+          USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=no $USER@$HOST << 'EOF'
+            set -e
+            docker pull topicos2025/entradasya-
+            docker rm -f entradasya-tickets || true
+            docker run -d --name entradasya-tickets --restart unless-stopped -p 3004:3004 topicos2025/entradasya-
+          EOF
