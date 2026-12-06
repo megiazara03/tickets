@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: megiazara03/entradasya-tickets
+  IMAGE_NAME: topicos2025/entradasya-tickets
 
 jobs:
   stage-1-clone-code:
