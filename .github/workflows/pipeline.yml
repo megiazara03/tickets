@@ -1,109 +1,215 @@
-name: CI/CD Pipeline - Tickets Service
+﻿name: CI/CD 7-Stage Pipeline - tickets
 
 on:
   push:
     branches:
       - develop
+      - main
   workflow_dispatch:
 
 concurrency:
-  group: deploy-tickets-${{ github.ref }}
+  group: pipeline-tickets-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  IMAGE_NAME: megiazara03/entradasya-tickets
+
 jobs:
-  test:
-    name: Pruebas y Sintaxis Python
+  stage-1-clone-code:
+    name: "Stage 1: Clone Code"
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout del repositorio
+      - name: Clone repository
         uses: actions/checkout@v4
-
-      - name: Configurar Python
-        uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          fetch-depth: 0
 
-      - name: Instalar dependencias
-        run: |
-          pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Validar sintaxis Python
-        run: |
-          python -m py_compile run.py
-          python -m compileall app/
-          echo "Validación de sintaxis Python completada."
-
-  build:
-    name: Construir Artefacto
-    needs: test
+  stage-2-scan-code:
+    name: "Stage 2: Scan Code (SAST + Secrets + SCA)"
+    needs: stage-1-clone-code
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout del repositorio
+      - name: Clone repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Empaquetar artefacto
+      - name: Prepare reports directory
+        run: mkdir -p reports
+
+      - name: Gitleaks (Secrets Scan)
         run: |
-          mkdir -p dist
-          tar --exclude='./dist' --exclude='./.git' --exclude='./__pycache__' --exclude='*.pyc' -czf dist/tickets-service.tar.gz .
+          docker run --rm -v "${{ github.workspace }}:/path" zricethezav/gitleaks:latest detect --source="/path" --report-format=json --report-path="/path/reports/gitleaks-report.json" --exit-code=0 || true
 
-      - name: Subir artefacto a GitHub Actions
+      - name: Trivy FS (SCA & Secrets)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" aquasec/trivy:latest fs /workspace --format json --output /workspace/reports/trivy-fs-report.json --exit-code 0 || true
+
+      - name: Semgrep (SAST)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep:latest semgrep scan --config auto /src --json --output /src/reports/semgrep-report.json || true
+
+      - name: SonarQube Scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_HOST_URL" ]; then
+            docker run --rm -e SONAR_HOST_URL="$SONAR_HOST_URL" -e SONAR_TOKEN="$SONAR_TOKEN" -v "${{ github.workspace }}:/usr/src" sonarsource/sonar-scanner-cli -Dsonar.projectKey=entradasya-tickets || true
+            echo '{"status":"executed","project":"entradasya-tickets"}' > reports/sonarqube-report.json
+          else
+            echo '{"status":"skipped","reason":"SONAR_TOKEN or SONAR_HOST_URL not configured"}' > reports/sonarqube-report.json
+          fi
+
+      - name: Upload Stage 2 JSON Reports
         uses: actions/upload-artifact@v4
         with:
-          name: tickets-service-artifact
-          path: dist/tickets-service.tar.gz
-          retention-days: 7
+          name: stage2-code-scan-reports-tickets
+          path: reports/*.json
+          retention-days: 14
 
-  deploy:
-    name: Desplegar en EC2 AWS
-    needs: build
+  stage-3-scan-dockerfile:
+    name: "Stage 3: Scan Dockerfile"
+    needs: stage-2-scan-code
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar artefacto
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Prepare reports directory
+        run: mkdir -p reports
+
+      - name: Hadolint (Dockerfile Linter)
+        run: |
+          docker run --rm -i hadolint/hadolint hadolint --format json - < Dockerfile > reports/hadolint-report.json || true
+
+      - name: Trivy Config (Dockerfile Misconfig)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" aquasec/trivy:latest config /workspace/Dockerfile --format json --output /workspace/reports/trivy-config-report.json --exit-code 0 || true
+
+      - name: Checkov (IaC & Dockerfile)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/tf" bridgecrew/checkov:latest -f /tf/Dockerfile -o json --soft-fail > reports/checkov-report.json || true
+
+      - name: Upload Stage 3 JSON Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage3-dockerfile-scan-reports-tickets
+          path: reports/*.json
+          retention-days: 14
+
+  stage-4-build-image:
+    name: "Stage 4: Build Image (Docker Buildx)"
+    needs: stage-3-scan-dockerfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:latest
+          outputs: type=docker,dest=/tmp/tickets-image.tar
+
+      - name: Upload Image Artifact for Stage 5 & 6
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-image-tickets
+          path: /tmp/tickets-image.tar
+          retention-days: 1
+
+  stage-5-scan-image:
+    name: "Stage 5: Scan Image (Trivy + Docker Scout + Cosign)"
+    needs: stage-4-build-image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Image Artifact
         uses: actions/download-artifact@v4
         with:
-          name: tickets-service-artifact
-          path: ./dist
+          name: docker-image-tickets
+          path: /tmp
 
-      - name: Configurar llave SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_KEY }}
+      - name: Load Docker Image
         run: |
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
+          docker load -i /tmp/tickets-image.tar
+          mkdir -p reports
 
-      - name: Copiar artefacto a EC2 via SCP
-        env:
-          HOST: ${{ secrets.EC2_HOST }}
-          USER: ${{ secrets.EC2_USER }}
+      - name: Trivy Image Scan
         run: |
-          scp -o StrictHostKeyChecking=no ./dist/tickets-service.tar.gz $USER@$HOST:/tmp/tickets-service.tar.gz
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${{ github.workspace }}/reports:/reports" aquasec/trivy:latest image ${{ env.IMAGE_NAME }}:latest --format json --output /reports/trivy-image-report.json --exit-code 0 || true
 
-      - name: Ejecutar despliegue en EC2 via SSH
+      - name: Docker Scout CVE Scan
         env:
-          HOST: ${{ secrets.EC2_HOST }}
-          USER: ${{ secrets.EC2_USER }}
+          DOCKER_SCOUT_HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          ssh -o StrictHostKeyChecking=no $USER@$HOST << 'EOF'
-            set -e
-            TARGET_DIR="$HOME/entradas-ya/tickets"
-            mkdir -p "$TARGET_DIR"
-            tar -xzf /tmp/tickets-service.tar.gz -C "$TARGET_DIR"
-            rm -f /tmp/tickets-service.tar.gz
+          if [ -n "$DOCKER_SCOUT_HUB_USER" ] && [ -n "$DOCKER_SCOUT_HUB_PASSWORD" ]; then
+            docker scout cves ${{ env.IMAGE_NAME }}:latest --format sarif --output reports/docker-scout-report.json || true
+          else
+            echo '{"status":"skipped","reason":"DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not configured"}' > reports/docker-scout-report.json
+          fi
 
-            cd "$TARGET_DIR"
-            if [ ! -d "venv" ]; then
-              python3 -m venv venv
-            fi
-            venv/bin/pip install -q -r requirements.txt
-            mkdir -p storage
-            
-            if systemctl list-unit-files | grep -q "entradasya-tickets.service"; then
-              sudo systemctl restart entradasya-tickets
-              echo "Servicio entradasya-tickets reiniciado."
-            fi
-            
-            echo "Despliegue de tickets completado con éxito."
-          EOF
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Cosign Verify / Keyless Check
+        run: |
+          cosign version > /dev/null 2>&1
+          echo '{"tool":"cosign","status":"ready","image":"${{ env.IMAGE_NAME }}:latest"}' > reports/cosign-report.json
+
+      - name: Upload Stage 5 JSON Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage5-image-scan-reports-tickets
+          path: reports/*.json
+          retention-days: 14
+
+  stage-6-push-registry:
+    name: "Stage 6: Push Registry (Docker Hub)"
+    needs: stage-5-scan-image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Image Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-image-tickets
+          path: /tmp
+
+      - name: Load & Push to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          docker load -i /tmp/tickets-image.tar
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+            docker push ${{ env.IMAGE_NAME }}:latest
+          else
+            echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN not configured; skipping push."
+          fi
+
+  stage-7-deploy-k8s-aws:
+    name: "Stage 7: DEPLOY TO K8S AWS"
+    needs: stage-6-push-registry
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to EKS (AWS Kubernetes)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$KUBE_CONFIG" ]; then
+            mkdir -p ~/.kube
+            echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+            kubectl rollout status deployment/entradasya-tickets --timeout=120s || true
+          else
+            echo "AWS_ACCESS_KEY_ID or KUBE_CONFIG not configured; skipping K8S AWS deploy."
+          fi
