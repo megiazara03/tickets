@@ -29,3 +29,5 @@ RUN mkdir -p /app/storage && chown -R appuser:appgroup /app/storage
 USER appuser
 EXPOSE 3004
 CMD ["python", "run.py"]
+
+MAINTAINER test-error

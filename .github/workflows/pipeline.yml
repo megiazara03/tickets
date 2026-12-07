@@ -53,6 +53,7 @@ jobs:
 
       - name: Upload Stage 2 JSON Reports
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: stage2-code-scan-reports-tickets
           path: reports/*.json
@@ -71,7 +72,13 @@ jobs:
 
       - name: Hadolint (Dockerfile Linter)
         run: |
-          docker run --rm -i hadolint/hadolint hadolint --format json - < Dockerfile > reports/hadolint-report.json || true
+          set +e
+          docker run --rm -i hadolint/hadolint hadolint --format json - < Dockerfile > reports/hadolint-report.json
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "{\"stage\":\"stage-2-scan-dockerfile\",\"tool\":\"hadolint\",\"status\":\"failed\",\"exit_code\":$RC}" > reports/stage2-error.json
+            exit $RC
+          fi
 
       - name: Trivy Config (Dockerfile Misconfig)
         run: |
@@ -83,6 +90,7 @@ jobs:
 
       - name: Upload Stage 3 JSON Reports
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: stage3-dockerfile-scan-reports-tickets
           path: reports/*.json
@@ -156,6 +164,7 @@ jobs:
 
       - name: Upload Stage 5 JSON Reports
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: stage5-image-scan-reports-tickets
           path: reports/*.json
