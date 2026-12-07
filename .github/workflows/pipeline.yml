@@ -15,7 +15,7 @@ env:
   IMAGE_NAME: topicos2025/entradasya-tickets
 
 jobs:
-  stage-2-scan-code:
+  stage-1-scan-code:
     name: "Stage 1: Scan Code (SAST + Secrets + SCA)"
     runs-on: ubuntu-latest
     steps:
@@ -58,9 +58,9 @@ jobs:
           path: reports/*.json
           retention-days: 14
 
-  stage-3-scan-dockerfile:
+  stage-2-scan-dockerfile:
     name: "Stage 2: Scan Dockerfile"
-    needs: stage-2-scan-code
+    needs: stage-1-scan-code
     runs-on: ubuntu-latest
     steps:
       - name: Clone repository
@@ -88,9 +88,9 @@ jobs:
           path: reports/*.json
           retention-days: 14
 
-  stage-4-build-image:
+  stage-3-build-image:
     name: "Stage 3: Build Image (Docker Buildx)"
-    needs: stage-3-scan-dockerfile
+    needs: stage-2-scan-dockerfile
     runs-on: ubuntu-latest
     steps:
       - name: Clone repository
@@ -115,9 +115,9 @@ jobs:
           path: /tmp/tickets-image.tar
           retention-days: 1
 
-  stage-5-scan-image:
+  stage-4-scan-image:
     name: "Stage 4: Scan Image (Trivy + Docker Scout + Cosign)"
-    needs: stage-4-build-image
+    needs: stage-3-build-image
     runs-on: ubuntu-latest
     steps:
       - name: Download Image Artifact
@@ -161,9 +161,9 @@ jobs:
           path: reports/*.json
           retention-days: 14
 
-  stage-6-push-registry:
+  stage-5-push-registry:
     name: "Stage 5: Push Registry (Docker Hub)"
-    needs: stage-5-scan-image
+    needs: stage-4-scan-image
     runs-on: ubuntu-latest
     steps:
       - name: Download Image Artifact
@@ -185,9 +185,9 @@ jobs:
             echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN not configured; skipping push."
           fi
 
-  stage-7-deploy-ec2-aws:
+  stage-6-deploy-ec2-aws:
     name: "Stage 6: DEPLOY TO EC2 AWS"
-    needs: stage-6-push-registry
+    needs: stage-5-push-registry
     runs-on: ubuntu-latest
     steps:
       - name: Configure SSH Key
