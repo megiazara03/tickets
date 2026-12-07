@@ -189,10 +189,14 @@ jobs:
       - name: Install Cosign
         uses: sigstore/cosign-installer@v3
 
-      - name: Cosign Verify / Keyless Check
+      - name: Cosign Sign & Verify Image Artifact
+        if: always()
         run: |
-          cosign version > /dev/null 2>&1
-          echo '{"tool":"cosign","status":"ready","image":"${{ env.IMAGE_NAME }}:latest"}' > reports/cosign-report.json
+          export COSIGN_PASSWORD=""
+          cosign generate-key-pair
+          cosign sign-blob --yes --key cosign.key /tmp/tickets-image.tar --output-signature reports/tickets-image.sig
+          cosign verify-blob --key cosign.pub --signature reports/tickets-image.sig /tmp/tickets-image.tar
+          echo "{\"tool\":\"cosign\",\"status\":\"signed\",\"verified\":true,\"image\":\"${{ env.IMAGE_NAME }}:latest\",\"signature\":\"reports/tickets-image.sig\"}" > reports/cosign-report.json
 
       - name: Format JSON Reports (Pretty Print)
         if: always()
