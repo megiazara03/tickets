@@ -29,7 +29,13 @@ jobs:
 
       - name: Gitleaks (Secrets Scan)
         run: |
-          docker run --rm -v "${{ github.workspace }}:/path" zricethezav/gitleaks:latest detect --source="/path" --report-format=json --report-path="/path/reports/gitleaks-report.json" --exit-code=0 || true
+          set +e
+          docker run --rm -v "${{ github.workspace }}:/path" zricethezav/gitleaks:latest detect --source="/path" --report-format=json --report-path="/path/reports/gitleaks-report.json" --exit-code=1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "{\"stage\":\"stage-1-scan-code\",\"failed_scanner\":\"gitleaks\",\"exit_code\":$RC,\"report_file\":\"reports/gitleaks-report.json\"}" > reports/stage1-error.json
+            exit $RC
+          fi
 
       - name: Trivy FS (SCA & Secrets)
         run: |
@@ -37,7 +43,13 @@ jobs:
 
       - name: Semgrep (SAST)
         run: |
-          docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep:latest semgrep scan --config auto /src --json --output /src/reports/semgrep-report.json || true
+          set +e
+          docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep:latest semgrep scan --config auto --error /src --json --output /src/reports/semgrep-report.json
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "{\"stage\":\"stage-1-scan-code\",\"failed_scanner\":\"semgrep\",\"exit_code\":$RC,\"report_file\":\"reports/semgrep-report.json\"}" > reports/stage1-error.json
+            exit $RC
+          fi
 
       - name: SonarQube Scan
         env:
@@ -141,7 +153,13 @@ jobs:
 
       - name: Trivy Image Scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${{ github.workspace }}/reports:/reports" aquasec/trivy:latest image ${{ env.IMAGE_NAME }}:latest --format json --output /reports/trivy-image-report.json --exit-code 0 || true
+          set +e
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${{ github.workspace }}/reports:/reports" aquasec/trivy:latest image ${{ env.IMAGE_NAME }}:latest --severity HIGH,CRITICAL --format json --output /reports/trivy-image-report.json --exit-code 1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "{\"stage\":\"stage-4-scan-image\",\"failed_scanner\":\"trivy-image\",\"exit_code\":$RC,\"report_file\":\"reports/trivy-image-report.json\"}" > reports/stage4-error.json
+            exit $RC
+          fi
 
       - name: Docker Scout CVE Scan
         env:

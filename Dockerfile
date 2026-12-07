@@ -1,4 +1,4 @@
-# Stage 1: Build virtual environment on Alpine
+﻿# Stage 1: Build virtual environment on Alpine
 FROM python:3.12-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache gcc musl-dev libpq-dev zlib-dev jpeg-dev && \
@@ -30,4 +30,3 @@ USER appuser
 EXPOSE 3004
 CMD ["python", "run.py"]
 
-MAINTAINER test-error
