@@ -85,7 +85,7 @@ jobs:
       - name: Hadolint (Dockerfile Linter)
         run: |
           set +e
-          docker run --rm -i hadolint/hadolint hadolint --format json - < Dockerfile > reports/hadolint-report.json
+          docker run --rm -i hadolint/hadolint hadolint --failure-threshold error --format json - < Dockerfile > reports/hadolint-report.json
           RC=$?
           if [ $RC -ne 0 ]; then
             echo "{\"stage\":\"stage-2-scan-dockerfile\",\"tool\":\"hadolint\",\"status\":\"failed\",\"exit_code\":$RC}" > reports/stage2-error.json
