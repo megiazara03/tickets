@@ -63,6 +63,13 @@ jobs:
             echo '{"status":"skipped","reason":"SONAR_TOKEN or SONAR_HOST_URL not configured"}' > reports/sonarqube-report.json
           fi
 
+      - name: Format JSON Reports (Pretty Print)
+        if: always()
+        run: |
+          for f in reports/*.json; do
+            [ -s "$f" ] && python3 -m json.tool "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true
+          done
+
       - name: Upload Stage 1 JSON Reports
         uses: actions/upload-artifact@v4
         if: always()
@@ -99,6 +106,13 @@ jobs:
       - name: Checkov (IaC & Dockerfile)
         run: |
           docker run --rm -v "${{ github.workspace }}:/tf" bridgecrew/checkov:latest -f /tf/Dockerfile -o json --soft-fail > reports/checkov-report.json || true
+
+      - name: Format JSON Reports (Pretty Print)
+        if: always()
+        run: |
+          for f in reports/*.json; do
+            [ -s "$f" ] && python3 -m json.tool "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true
+          done
 
       - name: Upload Stage 2 JSON Reports
         uses: actions/upload-artifact@v4
@@ -179,6 +193,13 @@ jobs:
         run: |
           cosign version > /dev/null 2>&1
           echo '{"tool":"cosign","status":"ready","image":"${{ env.IMAGE_NAME }}:latest"}' > reports/cosign-report.json
+
+      - name: Format JSON Reports (Pretty Print)
+        if: always()
+        run: |
+          for f in reports/*.json; do
+            [ -s "$f" ] && python3 -m json.tool "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true
+          done
 
       - name: Upload Stage 4 JSON Reports
         uses: actions/upload-artifact@v4
