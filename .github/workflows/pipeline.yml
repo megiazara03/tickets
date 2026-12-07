@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: topicos2025/entradasya-tickets
+  IMAGE_NAME: ${{ vars.IMAGE_NAME }}
 
 jobs:
   stage-1-scan-code:
@@ -209,7 +209,7 @@ jobs:
               curl -fsSL https://get.docker.com | sudo sh
               sudo systemctl enable --now docker
             fi
-            sudo docker pull topicos2025/entradasya-tickets:latest
+            sudo docker pull ${{ vars.IMAGE_NAME }}:latest
             sudo docker rm -f entradasya-tickets || true
-            sudo docker run -d --name entradasya-tickets --restart unless-stopped -p 3004:3004 topicos2025/entradasya-tickets:latest
+            sudo docker run -d --name entradasya-tickets --restart unless-stopped -p 3004:3004 ${{ vars.IMAGE_NAME }}:latest
           EOF
