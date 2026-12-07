@@ -15,18 +15,8 @@ env:
   IMAGE_NAME: topicos2025/entradasya-tickets
 
 jobs:
-  stage-1-clone-code:
-    name: "Stage 1: Clone Code"
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clone repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
   stage-2-scan-code:
     name: "Stage 2: Scan Code (SAST + Secrets + SCA)"
-    needs: stage-1-clone-code
     runs-on: ubuntu-latest
     steps:
       - name: Clone repository
