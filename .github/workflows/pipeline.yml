@@ -63,11 +63,11 @@ jobs:
             echo '{"status":"skipped","reason":"SONAR_TOKEN or SONAR_HOST_URL not configured"}' > reports/sonarqube-report.json
           fi
 
-      - name: Upload Stage 2 JSON Reports
+      - name: Upload Stage 1 JSON Reports
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stage2-code-scan-reports-tickets
+          name: stage1-code-scan-reports-tickets
           path: reports/*.json
           retention-days: 14
 
@@ -100,11 +100,11 @@ jobs:
         run: |
           docker run --rm -v "${{ github.workspace }}:/tf" bridgecrew/checkov:latest -f /tf/Dockerfile -o json --soft-fail > reports/checkov-report.json || true
 
-      - name: Upload Stage 3 JSON Reports
+      - name: Upload Stage 2 JSON Reports
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stage3-dockerfile-scan-reports-tickets
+          name: stage2-dockerfile-scan-reports-tickets
           path: reports/*.json
           retention-days: 14
 
@@ -128,7 +128,7 @@ jobs:
           tags: ${{ env.IMAGE_NAME }}:latest
           outputs: type=docker,dest=/tmp/tickets-image.tar
 
-      - name: Upload Image Artifact for Stage 5 & 6
+      - name: Upload Image Artifact for Stage 4 & 5
         uses: actions/upload-artifact@v4
         with:
           name: docker-image-tickets
@@ -180,11 +180,11 @@ jobs:
           cosign version > /dev/null 2>&1
           echo '{"tool":"cosign","status":"ready","image":"${{ env.IMAGE_NAME }}:latest"}' > reports/cosign-report.json
 
-      - name: Upload Stage 5 JSON Reports
+      - name: Upload Stage 4 JSON Reports
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stage5-image-scan-reports-tickets
+          name: stage4-image-scan-reports-tickets
           path: reports/*.json
           retention-days: 14
 
