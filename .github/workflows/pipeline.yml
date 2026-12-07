@@ -16,7 +16,7 @@ env:
 
 jobs:
   stage-2-scan-code:
-    name: "Stage 2: Scan Code (SAST + Secrets + SCA)"
+    name: "Stage 1: Scan Code (SAST + Secrets + SCA)"
     runs-on: ubuntu-latest
     steps:
       - name: Clone repository
@@ -59,7 +59,7 @@ jobs:
           retention-days: 14
 
   stage-3-scan-dockerfile:
-    name: "Stage 3: Scan Dockerfile"
+    name: "Stage 2: Scan Dockerfile"
     needs: stage-2-scan-code
     runs-on: ubuntu-latest
     steps:
@@ -89,7 +89,7 @@ jobs:
           retention-days: 14
 
   stage-4-build-image:
-    name: "Stage 4: Build Image (Docker Buildx)"
+    name: "Stage 3: Build Image (Docker Buildx)"
     needs: stage-3-scan-dockerfile
     runs-on: ubuntu-latest
     steps:
@@ -116,7 +116,7 @@ jobs:
           retention-days: 1
 
   stage-5-scan-image:
-    name: "Stage 5: Scan Image (Trivy + Docker Scout + Cosign)"
+    name: "Stage 4: Scan Image (Trivy + Docker Scout + Cosign)"
     needs: stage-4-build-image
     runs-on: ubuntu-latest
     steps:
@@ -162,7 +162,7 @@ jobs:
           retention-days: 14
 
   stage-6-push-registry:
-    name: "Stage 6: Push Registry (Docker Hub)"
+    name: "Stage 5: Push Registry (Docker Hub)"
     needs: stage-5-scan-image
     runs-on: ubuntu-latest
     steps:
@@ -186,7 +186,7 @@ jobs:
           fi
 
   stage-7-deploy-ec2-aws:
-    name: "Stage 7: DEPLOY TO EC2 AWS"
+    name: "Stage 6: DEPLOY TO EC2 AWS"
     needs: stage-6-push-registry
     runs-on: ubuntu-latest
     steps:
