@@ -221,20 +221,43 @@ jobs:
       - name: Download Image Artifact
         uses: actions/download-artifact@v4
         with:
-          name: docker-image-tickets
+          name: docker-image-auth
           path: /tmp
 
-      - name: Load & Push to Docker Hub
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Load, Push & Sign Image (Cosign Key)
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PUBLIC_KEY: ${{ secrets.COSIGN_PUBLIC_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
-          docker load -i /tmp/tickets-image.tar
+          docker load -i /tmp/auth-image.tar
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
             echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
             docker push ${{ env.IMAGE_NAME }}:latest
+
+            # Obtener el digest exacto de la imagen recién subida
+            DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${{ env.IMAGE_NAME }}:latest")
+            echo "Imagen subida con digest: $DIGEST"
+
+            # Guardar temporalmente las llaves desde GitHub Secrets
+            echo "$COSIGN_PRIVATE_KEY" > /tmp/cosign.key
+            echo "$COSIGN_PUBLIC_KEY" > /tmp/cosign.pub
+
+            # Firmar el digest con la llave privada (--yes evita confirmación interactiva en Rekor)
+            cosign sign --key /tmp/cosign.key --yes "$DIGEST"
+
+            # Verificar la firma con la llave pública
+            cosign verify --key /tmp/cosign.pub "$DIGEST"
+
+            # Limpiar la llave privada temporal del runner
+            rm -f /tmp/cosign.key /tmp/cosign.pub
           else
-            echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN not configured; skipping push."
+            echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN not configured; skipping push and sign."
           fi
 
   stage-6-deploy-ec2-aws:
